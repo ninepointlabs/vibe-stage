@@ -11,9 +11,11 @@ import "views" as Views
 // a fake service (records every call it makes, like ClosedScene.qml's
 // FakeSvc), logging one "STATE {...}" line. Also saves evidence frames when
 // SOLFA_SCENE_OUT (Sound, bass preset), SOLFA_SCENE_OUT2 (Account, real
-// data), SOLFA_SCENE_OUT3 (Playback) and SOLFA_SCENE_OUT4 (Advanced) are
-// set — the real run for the report. test_settings.py only sets the first
-// two; the others are for ad hoc evidence renders.
+// data), SOLFA_SCENE_OUT3 (Playback), SOLFA_SCENE_OUT4 (Advanced),
+// SOLFA_SCENE_OUT6 (About) and SOLFA_SCENE_OUT7 (About, license open) are
+// set — the real run for the report. test_settings.py sets 1, 2, 6 and 7
+// (About needs the frame's settle: manifest.json and LICENSE load async);
+// the others are for ad hoc evidence renders.
 ShellRoot {
   id: scene
 
@@ -52,6 +54,7 @@ ShellRoot {
     function nudgeSleepMode(dir) { sleepCalls.push(dir); sleepMode = Model.nextSleepOption(sleepMode, dir) }
 
     property string solfaVersion: "0.1.0-fixture"
+    property string pythonVersion: "3.99.1"
     property int engineVersionCalls: 0
     function engineVersion(cb) { engineVersionCalls++; if (cb) cb({ ok: true, data: { product: "FakeChrome/999.0 (fixture)" } }) }
     property int clearCacheCalls: 0
@@ -79,6 +82,8 @@ ShellRoot {
   property int showAllKeysCount: 0
   property int backRequestedCount: 0
   property int gearClickedCount: 0
+  property var openedUrls: []
+  property var copiedTexts: []
 
   FloatingWindow {
     id: win
@@ -121,6 +126,10 @@ ShellRoot {
         anchors.bottom: parent.bottom
         anchors.margins: 14
         svc: fakeSvc
+        // About's Email and Copy buttons: recorded, never a real mail app
+        // or clipboard.
+        openUrl: function (url) { scene.openedUrls.push(url) }
+        copyText: function (text) { scene.copiedTexts.push(text) }
         onBackRequested: scene.backRequestedCount++
         onShowAllKeys: scene.showAllKeysCount++
       }
@@ -312,6 +321,41 @@ ShellRoot {
                 settingsView.switchColumn(); settingsView.move(6); settingsView.act()  // account(0) -> about(6)
                 var aboutSection = settingsView.section
                 var engineVersionAfter = settingsView.engineVersionText
+                var engineVersionCallsOnEntry = fakeSvc.engineVersionCalls
+
+                // manifest.json and LICENSE load asynchronously: settle first.
+                win.grab(Quickshell.env("SOLFA_SCENE_OUT6"), function () {
+                var text = function (name) { var it = win.find(stage, name); return it ? it.text : null }
+                var about = {
+                  version: text("aboutVersion"), madeBy: text("aboutMadeBy"), credit: text("aboutCredit"),
+                  created: text("aboutCreated"), licenseSummary: text("aboutLicenseSummary"),
+                  support: text("aboutSupport"), privacy: text("aboutPrivacy"), builtWith: text("aboutBuiltWith"),
+                  engine: text("aboutEngine"), details: settingsView.aboutDetails,
+                  handlers: settingsView.handlers.length,
+                  licenseHiddenOnOpen: !settingsView.showLicense,
+                  licenseButton: win.find(stage, "aboutLicenseButton").label
+                }
+                settingsView.act()  // row 0: Read it
+                about.licenseShownAfterEnter = settingsView.showLicense
+                about.licenseButtonAfter = win.find(stage, "aboutLicenseButton").label
+                about.licenseText = text("aboutLicenseText")
+                win.grab(Quickshell.env("SOLFA_SCENE_OUT7"), function () {
+                settingsView.move(1); settingsView.act()  // row 1: Email
+                about.openedUrls = scene.openedUrls.slice()
+                settingsView.move(1); settingsView.act()  // row 2: Copy (the address)
+                settingsView.move(1); settingsView.act()  // row 3: Copy version details
+                about.copiedTexts = scene.copiedTexts.slice()
+                about.notice = settingsView.aboutNotice
+                // Leaving the section and coming back hides the license again.
+                settingsView.switchColumn(); settingsView.move(-1); settingsView.act()
+                settingsView.switchColumn(); settingsView.move(1); settingsView.act()
+                about.licenseHiddenOnReopen = !settingsView.showLicense
+                // And a click on Read it opens it, like Enter.
+                win.click("aboutLicenseButton")
+                about.licenseShownAfterClick = settingsView.showLicense
+                settingsView.visible = false
+                about.licenseHiddenAfterClose = !settingsView.showLicense
+                settingsView.visible = true
 
                 // Back affordance and the gear, both reachable with a click.
                 var back = win.find(stage, "settingsBack")
@@ -336,14 +380,16 @@ ShellRoot {
                   accountSwitchCalls: fakeSvc.accountSwitchCalls, accountSwitchNoteAfter: accountSwitchNoteAfter,
                   signOutArmedAfterFirst: signOutArmedAfterFirst, signOutCallsAfterFirst: signOutCallsAfterFirst,
                   signOutArmedAfterSecond: signOutArmedAfterSecond, accountSignOutCalls: fakeSvc.accountSignOutCalls,
-                  aboutSection: aboutSection, engineVersionCalls: fakeSvc.engineVersionCalls, engineVersionAfter: engineVersionAfter,
-                  solfaVersionShown: fakeSvc.solfaVersion,
+                  aboutSection: aboutSection, engineVersionCalls: engineVersionCallsOnEntry, engineVersionAfter: engineVersionAfter,
+                  solfaVersionShown: fakeSvc.solfaVersion, about: about,
                   backHitOk: !!back, gear: gear ? { w: gear.width, h: gear.height, tooltip: gear.tooltipText } : null
                 }))
                 tc.mouseClick(gear, gear.width / 2, gear.height / 2)
                 tc.mouseClick(back, back.width / 2, back.height / 2)
                 console.log("CLICKS " + JSON.stringify({ gearClicked: scene.gearClickedCount, backRequested: scene.backRequestedCount }))
                 win.mouseWalk()
+                })
+                })
               })
             })
           })

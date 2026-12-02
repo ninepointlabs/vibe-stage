@@ -105,6 +105,8 @@ Three bridges run as child processes of the shell, each on its own Unix socket w
 
 The gear in the top-right corner opens Settings, or use `Ctrl+,`. YouTube Music settings (equalizer, browser, memory limits) are prefixed `ytmusic.` in `shell.json`. Pocket Casts and Audible settings sit under their own prefixes. Every setting also shows up in Omarchy's plugin settings screen.
 
+Settings > About shows the version, license, support address (help@ninepointlabs.com) and what the plugin does with your data and the network.
+
 ## CLI
 
 ```bash

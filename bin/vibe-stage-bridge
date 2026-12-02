@@ -1916,7 +1916,7 @@ class Bridge:
             only(args)
             return {"version": VERSION, "launchKey": LAUNCH_KEY, "engine": self.engine.describe(), "account": self.engine.account,
                     "player": self.engine.player, "queueVersion": self.engine.queue_version, "shown": self.hypr.shown,
-                    "browsers": installed_browsers()}
+                    "browsers": installed_browsers(), "python": "%d.%d.%d" % sys.version_info[:3]}
         if op == "ui.attach":
             only(args)
             # Tracked by handle() (it has the writer this reply goes out

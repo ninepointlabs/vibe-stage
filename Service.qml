@@ -428,6 +428,7 @@ Item {
     root.account = data.account || root.account
     root.queueVersion = data.queueVersion || 0
     root.solfaVersion = data.version || root.solfaVersion
+    root.pythonVersion = /^[0-9]{1,3}(\.[0-9]{1,3}){1,2}$/.test(String(data.python || "")) ? data.python : root.pythonVersion
     root.browsers = data.browsers || root.browsers
     root.applyPlayer(data.player || {})
     root.runningEnvKey = data.launchKey !== undefined ? data.launchKey : root.runningEnvKey
@@ -461,6 +462,8 @@ Item {
 
   // The bridge's own version, from `hello` (About).
   property string solfaVersion: ""
+  // The bridge's Python, from `hello` (About's Built with).
+  property string pythonVersion: ""
   // The engine browsers this machine has, from `hello` (Settings offers these).
   property var browsers: []
 
