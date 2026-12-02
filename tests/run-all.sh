@@ -67,6 +67,7 @@ run() {
 run parse node --test tests/parse.test.cjs
 run agent node --test tests/agent.test.cjs
 run model node --test tests/model.test.cjs
+run about node --test tests/about.test.cjs
 run bridge python3 tests/test_bridge.py
 run paths python3 tests/test_paths.py
 run qml bash tests/lint-qml.sh

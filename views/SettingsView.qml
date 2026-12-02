@@ -1,7 +1,13 @@
 import QtQuick
+import Quickshell
+import Quickshell.Io
 import qs.Ui
 import qs.Commons
+// Qt 6.12 answers a bare `Color` with its own QQuickColor, so the shell's
+// palette is reached as Commons.Color (as the shell's own plugins do).
+import qs.Commons as Commons
 import "../lib/Model.js" as Model
+import "../lib/About.js" as About
 import "../lib/Icons.js" as Icons
 
 // The Settings view: replaces the panel body (Panel.qml puts it in `stage`,
@@ -19,7 +25,7 @@ Item {
   id: root
 
   property var svc: null
-  property color fg: Color.foreground
+  property color fg: Commons.Color.foreground
   property string family: Style.font.family
 
   signal backRequested()
@@ -67,10 +73,41 @@ Item {
   }
   onCursorChanged: root.disarm()
   onColumnChanged: root.disarm()
-  onVisibleChanged: if (!root.visible) root.disarm()
+  onVisibleChanged: if (!root.visible) { root.disarm(); root.showLicense = false; root.aboutNotice = "" }
   property string cacheNote: ""
   property string eraseNote: ""
   property string engineVersionText: ""
+
+  // ---- About: the Dogear model (lib/About.js) ----------------------------
+  // The version and the license are read from this plugin's own
+  // manifest.json and LICENSE while About is shown, so neither can drift.
+  property bool showLicense: false
+  property string aboutNotice: ""
+  function pluginFile(name) {
+    return decodeURIComponent(Qt.resolvedUrl("../" + name).toString().replace(/^file:\/\//, ""))
+  }
+  FileView { id: aboutManifest; path: root.section === "about" ? root.pluginFile("manifest.json") : ""; printErrors: false }
+  FileView { id: aboutLicense; path: root.section === "about" ? root.pluginFile("LICENSE") : ""; printErrors: false }
+  readonly property string aboutVersion: About.manifestVersion(aboutManifest.loaded ? aboutManifest.text() : "")
+  readonly property string licenseText: aboutLicense.loaded ? aboutLicense.text() : ""
+  readonly property var aboutVersions: ({
+    quickshell: About.probedVersion(function (a, b) { return Quickshell.hasVersion(a, b) }, 0),
+    qt: About.probedVersion(function (a, b) { return Quickshell.hasQtVersion(a, b) }, 6),
+    python: root.svc && root.svc.pythonVersion ? root.svc.pythonVersion : ""
+  })
+  readonly property string aboutEngine: root.engineVersionText === "…" ? "" : root.engineVersionText
+  readonly property string aboutDetails: About.details(root.aboutVersion, root.aboutVersions, root.aboutEngine,
+    (Quickshell.env("XDG_CURRENT_DESKTOP") || "unknown desktop") + ", " + Qt.platform.pluginName)
+  // Swappable so the test scene can record instead of opening a mail app
+  // or touching a clipboard.
+  property var openUrl: function (url) { Qt.openUrlExternally(url) }
+  property var copyText: function (text) { Quickshell.clipboardText = text }
+  function aboutCopy(text, what) {
+    root.copyText(text)
+    root.aboutNotice = what + " copied"
+    aboutNoticeTimer.restart()
+  }
+  Timer { id: aboutNoticeTimer; interval: 2500; onTriggered: root.aboutNotice = "" }
 
   function rebuildHandlers() {
     root.cursor = 0
@@ -81,6 +118,8 @@ Item {
     root.accountNote = ""
     root.cacheNote = ""
     root.eraseNote = ""
+    root.showLicense = false
+    root.aboutNotice = ""
     root.rebuildHandlers()
     if (root.section === "about" && root.svc) {
       root.engineVersionText = "…"
@@ -199,7 +238,12 @@ Item {
         { act: function () { svc.resetSettings() } },
         { act: function () { root.actErase() } }
       ]
-      case "about": return []
+      case "about": return [
+        { act: function () { root.showLicense = !root.showLicense } },
+        { act: function () { root.openUrl(About.mailto(root.aboutVersion, root.aboutDetails)) } },
+        { act: function () { root.aboutCopy(About.SUPPORT_EMAIL, "Address") } },
+        { act: function () { root.aboutCopy(root.aboutDetails, "Version details") } }
+      ]
       default: return []
     }
   }
@@ -289,7 +333,7 @@ Item {
     Rectangle {
       anchors.fill: parent
       radius: Style.spacing.labelGap
-      color: rowShell.focused ? Style.selectedFillFor(rowShell.fg, Color.accent)
+      color: rowShell.focused ? Style.selectedFillFor(rowShell.fg, Commons.Color.accent)
                               : (rowHover.containsMouse ? Util.alpha(rowShell.fg, 0.05) : "transparent")
     }
 
@@ -348,14 +392,14 @@ Item {
     width: Style.space(38)
     height: Style.space(20)
     radius: height / 2
-    color: active ? Util.alpha(Color.accent, 0.35) : Util.alpha(fg, 0.12)
+    color: active ? Util.alpha(Commons.Color.accent, 0.35) : Util.alpha(fg, 0.12)
     border.width: 1
-    border.color: active ? Color.accent : Util.alpha(fg, 0.25)
+    border.color: active ? Commons.Color.accent : Util.alpha(fg, 0.25)
     Rectangle {
       width: parent.height - 4
       height: width
       radius: width / 2
-      color: toggle.active ? Color.accent : toggle.fg
+      color: toggle.active ? Commons.Color.accent : toggle.fg
       anchors.verticalCenter: parent.verticalCenter
       x: toggle.active ? parent.width - width - 2 : 2
       Behavior on x { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
@@ -371,15 +415,15 @@ Item {
     width: chipText.implicitWidth + Style.space(16)
     height: Style.space(24)
     radius: Style.space(12)
-    color: active ? Style.selectedFillFor(fg, Color.accent) : "transparent"
+    color: active ? Style.selectedFillFor(fg, Commons.Color.accent) : "transparent"
     border.width: 1
-    border.color: active ? Color.accent : Util.alpha(fg, 0.2)
+    border.color: active ? Commons.Color.accent : Util.alpha(fg, 0.2)
     Text {
       id: chipText
       anchors.centerIn: parent
       text: chip.label
       textFormat: Text.PlainText
-      color: chip.active ? Color.accent : Util.alpha(chip.fg, 0.8)
+      color: chip.active ? Commons.Color.accent : Util.alpha(chip.fg, 0.8)
       font.family: root.family
       font.pixelSize: Style.font.caption
     }
@@ -432,15 +476,15 @@ Item {
     width: qbtnText.implicitWidth + Style.space(20)
     height: Style.space(26)
     radius: Style.space(6)
-    color: focused ? Style.selectedFillFor(fg, Color.accent) : Util.alpha(fg, 0.06)
+    color: focused ? Style.selectedFillFor(fg, Commons.Color.accent) : Util.alpha(fg, 0.06)
     border.width: danger || focused ? 1 : 0
-    border.color: danger ? Color.urgent : Color.accent
+    border.color: danger ? Commons.Color.urgent : Commons.Color.accent
     Text {
       id: qbtnText
       anchors.centerIn: parent
       text: qbtn.label
       textFormat: Text.PlainText
-      color: qbtn.danger ? Color.urgent : (qbtn.focused ? Color.accent : qbtn.fg)
+      color: qbtn.danger ? Commons.Color.urgent : (qbtn.focused ? Commons.Color.accent : qbtn.fg)
       font.family: root.family
       font.pixelSize: Style.font.caption
     }
@@ -503,7 +547,7 @@ Item {
           Rectangle {
             anchors.fill: parent
             radius: Style.spacing.labelGap
-            color: navFocused ? Style.selectedFillFor(root.fg, Color.accent) : "transparent"
+            color: navFocused ? Style.selectedFillFor(root.fg, Commons.Color.accent) : "transparent"
           }
           Text {
             anchors.left: parent.left
@@ -511,7 +555,7 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             text: modelData.label
             textFormat: Text.PlainText
-            color: modelData.key === root.section ? Color.accent : Util.alpha(root.fg, 0.85)
+            color: modelData.key === root.section ? Commons.Color.accent : Util.alpha(root.fg, 0.85)
             font.family: root.family
             font.pixelSize: Style.font.body
             font.bold: modelData.key === root.section
@@ -660,7 +704,7 @@ Item {
           Rectangle {
             anchors.fill: parent
             radius: Style.spacing.labelGap
-            color: root.column === "content" && root.cursor === 1 ? Style.selectedFillFor(root.fg, Color.accent) : "transparent"
+            color: root.column === "content" && root.cursor === 1 ? Style.selectedFillFor(root.fg, Commons.Color.accent) : "transparent"
           }
           MouseArea { anchors.fill: parent; onClicked: root.pointAt(1) }
           Row {
@@ -697,7 +741,7 @@ Item {
               Rectangle {
                 anchors.fill: parent
                 radius: Style.spacing.labelGap
-                color: bandCell.bandFocused ? Style.selectedFillFor(root.fg, Color.accent) : "transparent"
+                color: bandCell.bandFocused ? Style.selectedFillFor(root.fg, Commons.Color.accent) : "transparent"
               }
 
               Column {
@@ -734,11 +778,11 @@ Item {
                   }
                   Rectangle {
                     width: Style.space(14); height: width; radius: width / 2
-                    color: bandCell.db !== 0 ? Color.accent : root.fg
+                    color: bandCell.db !== 0 ? Commons.Color.accent : root.fg
                     anchors.horizontalCenter: parent.horizontalCenter
                     y: (parent.height / 2) - (bandCell.db / 12) * (parent.height / 2) - height / 2
                     border.width: bandCell.bandFocused ? 2 : 0
-                    border.color: Util.alpha(Color.accent, 0.6)
+                    border.color: Util.alpha(Commons.Color.accent, 0.6)
                   }
                 }
                 Text {
@@ -878,13 +922,168 @@ Item {
       }
 
       // ---- About ----
-      Column {
+      // Dogear's About, as a Settings section: header, facts, privacy,
+      // what it runs on, the license reader, and version details to copy.
+      // ↑↓ and Enter reach every button; Esc goes back (Panel.qml).
+      Flickable {
+        id: aboutFlick
+        objectName: "aboutView"
         visible: root.section === "about"
-        width: parent.width
-        spacing: Style.space(6)
+        anchors.fill: parent
+        contentHeight: aboutCol.implicitHeight
+        boundsBehavior: Flickable.StopAtBounds
+        clip: true
 
-        Text { text: "Vibe Stage " + (root.svc ? (root.svc.solfaVersion || "0.1.0") : "0.1.0"); textFormat: Text.PlainText; color: root.fg; font.family: root.family; font.pixelSize: Style.font.body }
-        Text { text: "Engine: " + root.engineVersionText; textFormat: Text.PlainText; color: Util.alpha(root.fg, 0.6); font.family: root.family; font.pixelSize: Style.font.caption }
+        // Keep what the keyboard is on in view: the focused button, or the
+        // license once it opens. Back at the top each time About opens.
+        function reveal(item) {
+          if (!item) return
+          var y = item.mapToItem(aboutCol, 0, 0).y
+          var maxY = Math.max(0, aboutFlick.contentHeight - aboutFlick.height)
+          if (y < aboutFlick.contentY) aboutFlick.contentY = Math.max(0, y)
+          else if (y + item.height > aboutFlick.contentY + aboutFlick.height)
+            aboutFlick.contentY = Math.min(maxY, y + item.height - aboutFlick.height)
+        }
+        function revealRow(i) { aboutFlick.reveal([aboutLicenseButton, aboutEmail, aboutCopyEmail, aboutCopyDetails][i]) }
+        Connections {
+          target: root
+          function onSectionChanged() { if (root.section === "about") aboutFlick.contentY = 0 }
+          function onCursorChanged() { if (root.section === "about" && root.column === "content") aboutFlick.revealRow(root.cursor) }
+          function onShowLicenseChanged() { if (root.section === "about") revealLater.restart() }
+        }
+        // After the column has laid the license pane out (or taken it away).
+        Timer {
+          id: revealLater
+          interval: 30
+          onTriggered: if (root.showLicense) aboutFlick.reveal(aboutLicensePane); else aboutFlick.revealRow(root.cursor)
+        }
+
+        Column {
+          id: aboutCol
+          width: aboutFlick.width
+          spacing: Style.space(12)
+          readonly property real labelWidth: Style.space(64)
+          readonly property color dim: Util.alpha(root.fg, 0.6)
+
+          Row {
+            width: parent.width
+            spacing: Style.space(14)
+
+            Text {
+              id: aboutIcon
+              anchors.verticalCenter: parent.verticalCenter
+              text: Icons.note
+              textFormat: Text.PlainText
+              color: Commons.Color.accent
+              font.family: root.family
+              font.pixelSize: Style.font.display * 1.5
+            }
+
+            Column {
+              width: parent.width - aboutIcon.width - parent.spacing
+              anchors.verticalCenter: parent.verticalCenter
+              spacing: Style.space(3)
+              Text { text: About.NAME; textFormat: Text.PlainText; color: root.fg; font.family: root.family; font.pixelSize: Style.font.title; font.bold: true }
+              Text { width: parent.width; text: About.TAGLINE; textFormat: Text.PlainText; wrapMode: Text.WordWrap; color: Util.alpha(root.fg, 0.8); font.family: root.family; font.pixelSize: Style.font.caption }
+              Text { objectName: "aboutVersion"; text: "Version " + (root.aboutVersion || "unknown"); textFormat: Text.PlainText; color: aboutCol.dim; font.family: root.family; font.pixelSize: Style.font.caption }
+            }
+          }
+
+          Grid {
+            width: parent.width
+            columns: 2
+            columnSpacing: Style.space(12)
+            rowSpacing: Style.space(8)
+            verticalItemAlignment: Grid.AlignVCenter
+            readonly property real valueWidth: width - aboutCol.labelWidth - columnSpacing
+
+            Text { width: aboutCol.labelWidth; text: "Made by"; color: aboutCol.dim; font.family: root.family; font.pixelSize: Style.font.caption }
+            Column {
+              width: parent.valueWidth
+              Text { objectName: "aboutMadeBy"; text: About.ORGANIZATION; textFormat: Text.PlainText; color: root.fg; font.family: root.family; font.pixelSize: Style.font.body }
+              Text { objectName: "aboutCredit"; width: parent.width; text: About.CREDIT; textFormat: Text.PlainText; wrapMode: Text.WordWrap; color: aboutCol.dim; font.family: root.family; font.pixelSize: Style.font.caption }
+            }
+
+            Text { width: aboutCol.labelWidth; text: "Created"; color: aboutCol.dim; font.family: root.family; font.pixelSize: Style.font.caption }
+            Text { objectName: "aboutCreated"; text: About.CREATED; textFormat: Text.PlainText; color: root.fg; font.family: root.family; font.pixelSize: Style.font.body }
+
+            Text { width: aboutCol.labelWidth; text: "License"; color: aboutCol.dim; font.family: root.family; font.pixelSize: Style.font.caption }
+            Flow {
+              width: parent.valueWidth
+              spacing: Style.space(8)
+              Text { objectName: "aboutLicenseSummary"; height: Style.space(26); verticalAlignment: Text.AlignVCenter; text: About.licenseSummary(root.licenseText) || "MIT License"; textFormat: Text.PlainText; color: root.fg; font.family: root.family; font.pixelSize: Style.font.body }
+              QuietButton { id: aboutLicenseButton; objectName: "aboutLicenseButton"; row: 0; label: root.showLicense ? "Hide" : "Read it" }
+            }
+
+            Text { width: aboutCol.labelWidth; text: "Support"; color: aboutCol.dim; font.family: root.family; font.pixelSize: Style.font.caption }
+            Flow {
+              width: parent.valueWidth
+              spacing: Style.space(8)
+              Text { objectName: "aboutSupport"; height: Style.space(26); verticalAlignment: Text.AlignVCenter; text: About.SUPPORT_EMAIL; textFormat: Text.PlainText; color: root.fg; font.family: root.family; font.pixelSize: Style.font.body }
+              QuietButton { id: aboutEmail; objectName: "aboutEmail"; row: 1; label: "Email" }
+              QuietButton { id: aboutCopyEmail; objectName: "aboutCopyEmail"; row: 2; label: "Copy" }
+            }
+          }
+
+          // Full width: the narrow value column made the privacy text a
+          // long thin strip.
+          Column {
+            width: parent.width
+            spacing: Style.space(4)
+            Text { text: "Privacy"; color: aboutCol.dim; font.family: root.family; font.pixelSize: Style.font.caption }
+            Text { objectName: "aboutPrivacy"; width: parent.width; text: About.PRIVACY; textFormat: Text.PlainText; wrapMode: Text.WordWrap; color: root.fg; font.family: root.family; font.pixelSize: Style.font.caption }
+          }
+
+          Column {
+            width: parent.width
+            spacing: Style.space(4)
+            Text { text: "Built with"; color: aboutCol.dim; font.family: root.family; font.pixelSize: Style.font.caption }
+            Text { objectName: "aboutBuiltWith"; width: parent.width; text: About.builtWith(root.aboutVersions); textFormat: Text.PlainText; wrapMode: Text.WordWrap; color: Util.alpha(root.fg, 0.8); font.family: root.family; font.pixelSize: Style.font.caption }
+            // The engine line Settings > About always had: the browser the
+            // YouTube Music engine runs, as the engine reports it.
+            Text { objectName: "aboutEngine"; width: parent.width; text: About.engineLine(root.engineVersionText); textFormat: Text.PlainText; wrapMode: Text.WordWrap; color: Util.alpha(root.fg, 0.8); font.family: root.family; font.pixelSize: Style.font.caption }
+          }
+
+          Rectangle {
+            id: aboutLicensePane
+            objectName: "aboutLicensePane"
+            width: parent.width
+            height: Style.space(170)
+            visible: root.showLicense
+            color: Util.alpha(root.fg, 0.04)
+            radius: Style.space(6)
+            border.width: 1
+            border.color: Util.alpha(root.fg, 0.2)
+
+            Flickable {
+              id: licenseFlick
+              anchors.fill: parent
+              anchors.margins: Style.space(8)
+              clip: true
+              contentHeight: licenseBody.implicitHeight
+              boundsBehavior: Flickable.StopAtBounds
+              Text {
+                id: licenseBody
+                objectName: "aboutLicenseText"
+                width: licenseFlick.width
+                text: About.licenseBody(root.licenseText) || "LICENSE could not be read from the plugin folder."
+                textFormat: Text.PlainText
+                wrapMode: Text.WordWrap
+                color: Util.alpha(root.fg, 0.75)
+                font.family: root.family
+                font.pixelSize: Style.font.caption
+              }
+            }
+          }
+
+          Row {
+            width: parent.width
+            spacing: Style.space(10)
+            layoutDirection: Qt.RightToLeft
+            QuietButton { id: aboutCopyDetails; objectName: "aboutCopyDetails"; row: 3; label: "Copy version details" }
+            Text { objectName: "aboutNotice"; anchors.verticalCenter: parent.verticalCenter; text: root.aboutNotice; textFormat: Text.PlainText; color: aboutCol.dim; font.family: root.family; font.pixelSize: Style.font.caption }
+          }
+        }
       }
     }
   }

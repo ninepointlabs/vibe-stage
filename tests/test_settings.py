@@ -15,9 +15,12 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from urllib.parse import quote, unquote
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
+MANIFEST = json.load(open(os.path.join(ROOT, "manifest.json"), encoding="utf-8"))
+LICENSE = open(os.path.join(ROOT, "LICENSE"), encoding="utf-8").read()
 SHELL_DIR = os.path.join(os.environ.get("OMARCHY_PATH", "/usr/share/omarchy"), "shell")
 QS = shutil.which(os.environ.get("QS_TOOL", "qs"))
 
@@ -27,11 +30,16 @@ def render(workdir):
     os.mkdir(cfg)
     for name, target in (("Ui", os.path.join(SHELL_DIR, "Ui")), ("Commons", os.path.join(SHELL_DIR, "Commons")),
                          ("views", os.path.join(ROOT, "views")), ("lib", os.path.join(ROOT, "lib")),
-                         ("shell.qml", os.path.join(HERE, "qml", "SettingsScene.qml"))):
+                         ("shell.qml", os.path.join(HERE, "qml", "SettingsScene.qml")),
+                         # About reads the plugin's own manifest.json and LICENSE (../ from views/).
+                         ("manifest.json", os.path.join(ROOT, "manifest.json")), ("LICENSE", os.path.join(ROOT, "LICENSE"))):
         os.symlink(target, os.path.join(cfg, name))
     out1 = os.path.join(workdir, "settings-sound.png")
     out2 = os.path.join(workdir, "settings-advanced.png")
+    out6 = os.path.join(workdir, "settings-about.png")
+    out7 = os.path.join(workdir, "settings-about-license.png")
     env = dict(os.environ, QT_QPA_PLATFORM="offscreen", SOLFA_SCENE_OUT=out1, SOLFA_SCENE_OUT2=out2,
+               SOLFA_SCENE_OUT6=out6, SOLFA_SCENE_OUT7=out7,
                XDG_RUNTIME_DIR=workdir)
     runtime = os.environ.get("XDG_RUNTIME_DIR", "")
     display = os.environ.get("WAYLAND_DISPLAY", "")
@@ -45,6 +53,8 @@ def render(workdir):
         found[key] = json.loads(m.group(1)) if m else None
     found["out1"] = out1 if os.path.exists(out1) else None
     found["out2"] = out2 if os.path.exists(out2) else None
+    found["out6"] = out6 if os.path.exists(out6) else None
+    found["out7"] = out7 if os.path.exists(out7) else None
     found["log"] = run.stdout + run.stderr
     return found
 
@@ -143,9 +153,63 @@ class SettingsKeyboard(unittest.TestCase):
         self.assertEqual(self.state["accountSignOutCalls"], 1)
 
     def test_about_shows_the_manifest_version_and_fetches_the_engine_once(self):
-        self.assertEqual(self.state["solfaVersionShown"], "0.1.0-fixture")
+        # The version shipped is manifest.json's, read from the file at run
+        # time: not the bridge's (a fixture here) and not a hardcoded fallback.
+        about = self.state["about"]
+        self.assertEqual(about["version"], "Version " + MANIFEST["version"])
+        self.assertNotIn("fixture", about["version"])
         self.assertEqual(self.state["engineVersionCalls"], 1)
         self.assertIn("FakeChrome", self.state["engineVersionAfter"])
+
+    def test_about_has_the_dogear_facts(self):
+        about = self.state["about"]
+        self.assertEqual(about["madeBy"], "Nine Point Labs")
+        self.assertIn("Solfa", about["credit"])
+        self.assertIn("SirAllap", about["credit"])
+        self.assertEqual(about["created"], "October 2026")
+        self.assertEqual(about["support"], "help@ninepointlabs.com")
+        self.assertIn("No telemetry and no Nine Point Labs servers", about["privacy"])
+        self.assertIn("music.youtube.com", about["privacy"])
+        self.assertNotIn("no network", about["privacy"].lower())
+
+    def test_about_license_is_what_LICENSE_says(self):
+        about = self.state["about"]
+        self.assertEqual(about["licenseSummary"], "MIT License, © 2026 SirAllap")
+        self.assertEqual(LICENSE.splitlines()[0], "MIT License")
+        self.assertIn("Copyright (c) 2026 SirAllap", LICENSE)
+        paragraphs = [" ".join(p.split()) for p in LICENSE.split("\n\n") if p.strip()]
+        self.assertEqual(about["licenseText"], "\n\n".join(paragraphs))
+
+    def test_about_license_reader_toggles_and_starts_hidden(self):
+        about = self.state["about"]
+        self.assertTrue(about["licenseHiddenOnOpen"])
+        self.assertEqual(about["licenseButton"], "Read it")
+        self.assertTrue(about["licenseShownAfterEnter"])
+        self.assertEqual(about["licenseButtonAfter"], "Hide")
+        self.assertTrue(about["licenseHiddenOnReopen"])
+        self.assertTrue(about["licenseShownAfterClick"])
+        self.assertTrue(about["licenseHiddenAfterClose"])
+
+    def test_about_built_with_keeps_the_engine_line(self):
+        about = self.state["about"]
+        self.assertRegex(about["builtWith"], r"^Quickshell \d+\.\d+, Qt 6\.\d+, Python 3\.99\.1$")
+        self.assertEqual(about["engine"], "YouTube Music engine: FakeChrome/999.0 (fixture)")
+
+    def test_about_email_copy_and_version_details(self):
+        about = self.state["about"]
+        self.assertEqual(about["handlers"], 4, "Read it, Email, Copy, Copy version details")
+        details = about["details"].split("\n")
+        self.assertEqual(details[0], "Vibe Stage " + MANIFEST["version"])
+        self.assertEqual(details[1], about["builtWith"])
+        self.assertEqual(details[2], about["engine"])
+        self.assertTrue(details[3].endswith(", offscreen"), details[3])
+        self.assertEqual(len(about["openedUrls"]), 1)
+        url = about["openedUrls"][0]
+        subject = "Vibe Stage " + MANIFEST["version"]
+        self.assertTrue(url.startswith("mailto:help@ninepointlabs.com?subject=" + quote(subject) + "&body="), url)
+        self.assertEqual(unquote(url.split("&body=")[1]), "\n\n--\n" + about["details"])
+        self.assertEqual(about["copiedTexts"], ["help@ninepointlabs.com", about["details"]])
+        self.assertEqual(about["notice"], "Version details copied")
 
     # ---- the mouse: the right-hand body once took no clicks at all ----
 
@@ -182,6 +246,8 @@ class SettingsKeyboard(unittest.TestCase):
     def test_evidence_frames_were_saved(self):
         self.assertIsNotNone(self.found["out1"])
         self.assertIsNotNone(self.found["out2"])
+        self.assertIsNotNone(self.found["out6"])
+        self.assertIsNotNone(self.found["out7"])
         self.assertGreater(os.path.getsize(self.found["out1"]), 1000)
         self.assertGreater(os.path.getsize(self.found["out2"]), 1000)
 
